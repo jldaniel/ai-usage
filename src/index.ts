@@ -1,6 +1,14 @@
 #!/usr/bin/env bun
+import { ArgsParseError, parseArgs } from "./args";
 import { loadPricing } from "./pricing";
-import { aggregateWindow, buildWindows, renderWindow, toJson, type Window } from "./report";
+import {
+  aggregateWindow,
+  buildWindows,
+  renderWindow,
+  toJson,
+  usageSourceNotice,
+  type Window,
+} from "./report";
 import { collectClaudeFiles, scanClaude, type ScanStats } from "./sources/claude";
 import { collectCodexFiles, scanCodex } from "./sources/codex";
 import { Store } from "./store";
@@ -21,34 +29,23 @@ Usage:
 Costs are API list-price equivalents (LiteLLM pricing data); actual spend under
 a subscription plan differs.`;
 
-function parseArgs(argv: string[]) {
-  const args = { json: false, since: null as string | null, until: null as string | null };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--json") args.json = true;
-    else if (a === "--since") args.since = argv[++i] ?? null;
-    else if (a === "--until") args.until = argv[++i] ?? null;
-    else if (a === "--help" || a === "-h") {
-      console.log(HELP);
-      process.exit(0);
-    } else {
-      console.error(`Unknown argument: ${a}\n`);
-      console.log(HELP);
-      process.exit(1);
-    }
-  }
-  const dayRe = /^\d{4}-\d{2}-\d{2}$/;
-  for (const d of [args.since, args.until]) {
-    if (d !== null && !dayRe.test(d)) {
-      console.error(`Invalid date (expected YYYY-MM-DD): ${d}`);
-      process.exit(1);
-    }
-  }
-  return args;
-}
-
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    if (!(error instanceof ArgsParseError)) throw error;
+    console.error(`${error.message}\n`);
+    console.log(HELP);
+    process.exitCode = 1;
+    return;
+  }
+
+  if (args.help) {
+    console.log(HELP);
+    return;
+  }
+
   const started = performance.now();
 
   const store = new Store();
@@ -89,6 +86,8 @@ async function main() {
     for (const r of reports) {
       console.log(renderWindow(r));
     }
+    const sourceNotice = usageSourceNotice(reports);
+    if (sourceNotice) console.log(sourceNotice);
     const ms = Math.round(performance.now() - started);
     console.log(
       `Scanned ${stats.parsed} new/changed log files (${stats.cached} unchanged, cached) in ${ms}ms.`,

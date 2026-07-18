@@ -4,6 +4,7 @@
   "description": "CLI rollup of local AI harness token usage and API-equivalent cost (Claude Code + Codex)",
   "type": "module",
   "scripts": {
+    "test": "bun test",
     "start": "bun run src/index.ts",
     "build": "bun build --compile src/index.ts --outfile dist/ai-usage",
     "link": "mkdir -p ~/.local/bin && ln -sf \"$(pwd)/dist/ai-usage\" ~/.local/bin/ai-usage",

@@ -5,6 +5,27 @@ style of Theo's usage tracker. Prints per-harness tables (Input / Output /
 Cache Create / Cache Read / Total Tokens / Cost) for today, the last 7 days,
 month-to-date, and all time.
 
+## Example output
+
+A default run prints four tables. This synthetic, abridged example shows the
+last-seven-days table; model names, token counts, and costs vary with usage.
+
+```text
+$ ai-usage
+
+Last 7 days · 2026-07-12 → 2026-07-18
++---------+-----------------------+---------+---------+--------------+------------+--------------+-------+
+| Harness | Models                |   Input |  Output | Cache Create | Cache Read | Total Tokens |  Cost |
++---------+-----------------------+---------+---------+--------------+------------+--------------+-------+
+| claude  | claude-sonnet-example | 482,500 | 124,000 |       60,000 |  1,253,000 |    1,919,500 | $3.91 |
++---------+-----------------------+---------+---------+--------------+------------+--------------+-------+
+| codex   | gpt-codex-example     | 318,000 |  87,500 |            0 |    946,000 |    1,351,500 | $1.39 |
++---------+-----------------------+---------+---------+--------------+------------+--------------+-------+
+| TOTAL   | claude-sonnet-example | 800,500 | 211,500 |       60,000 |  2,199,000 |    3,271,000 | $5.30 |
+|         | gpt-codex-example     |         |         |              |            |              |       |
++---------+-----------------------+---------+---------+--------------+------------+--------------+-------+
+```
+
 ## Sources
 
 - **Claude Code** — `~/.claude/projects/**/*.jsonl` assistant-message `usage`
@@ -13,6 +34,9 @@ month-to-date, and all time.
   `token_count` events (`last_token_usage`), with the model tracked from
   `turn_context` events. `input` excludes cached tokens; cached tokens are
   reported as Cache Read (OpenAI doesn't report/charge cache writes).
+
+Either source is optional. If only one has usage, the text report identifies
+which source was included; missing log directories do not cause an error.
 
 ## How it works
 

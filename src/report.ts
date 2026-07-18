@@ -1,6 +1,6 @@
 import type { Pricing } from "./pricing";
 import type { DailyRow, Tokens } from "./types";
-import { totalTokens } from "./types";
+import { addTokens, emptyTokens, shiftDay, totalTokens } from "./types";
 
 export interface Window {
   name: string;
@@ -24,14 +24,9 @@ interface WindowReport {
 }
 
 export function buildWindows(today: string, minDay: string | null): Window[] {
-  const shift = (day: string, days: number) => {
-    const d = new Date(`${day}T12:00:00`);
-    d.setDate(d.getDate() + days);
-    return d.toISOString().slice(0, 10);
-  };
   return [
     { name: "Today", since: today, until: today },
-    { name: "Last 7 days", since: shift(today, -6), until: today },
+    { name: "Last 7 days", since: shiftDay(today, -6), until: today },
     { name: "Month to date", since: `${today.slice(0, 7)}-01`, until: today },
     { name: "All time", since: minDay, until: today },
   ];
@@ -45,20 +40,9 @@ export function aggregateWindow(rows: DailyRow[], w: Window, pricing: Pricing): 
   for (const r of inWindow) {
     let models = byHarness.get(r.harness);
     if (!models) byHarness.set(r.harness, (models = new Map()));
-    const t = models.get(r.model);
-    if (t) {
-      t.input += r.input;
-      t.output += r.output;
-      t.cacheCreate += r.cacheCreate;
-      t.cacheRead += r.cacheRead;
-    } else {
-      models.set(r.model, {
-        input: r.input,
-        output: r.output,
-        cacheCreate: r.cacheCreate,
-        cacheRead: r.cacheRead,
-      });
-    }
+    const tokens = models.get(r.model) ?? emptyTokens();
+    addTokens(tokens, r);
+    models.set(r.model, tokens);
   }
 
   const harnesses: HarnessAgg[] = [];
@@ -67,15 +51,12 @@ export function aggregateWindow(rows: DailyRow[], w: Window, pricing: Pricing): 
     const agg: HarnessAgg = {
       harness,
       models: [...models.keys()].sort(),
-      tokens: { input: 0, output: 0, cacheCreate: 0, cacheRead: 0 },
+      tokens: emptyTokens(),
       cost: 0,
       unknownModels: [],
     };
     for (const [model, t] of models) {
-      agg.tokens.input += t.input;
-      agg.tokens.output += t.output;
-      agg.tokens.cacheCreate += t.cacheCreate;
-      agg.tokens.cacheRead += t.cacheRead;
+      addTokens(agg.tokens, t);
       const rates = pricing.resolve(model);
       if (rates) {
         agg.cost +=
@@ -93,19 +74,18 @@ export function aggregateWindow(rows: DailyRow[], w: Window, pricing: Pricing): 
   const total: HarnessAgg = {
     harness: "TOTAL",
     models: [...new Set(harnesses.flatMap((h) => h.models))].sort(),
-    tokens: { input: 0, output: 0, cacheCreate: 0, cacheRead: 0 },
+    tokens: emptyTokens(),
     cost: 0,
     unknownModels: [...new Set(harnesses.flatMap((h) => h.unknownModels))].sort(),
   };
   for (const h of harnesses) {
-    total.tokens.input += h.tokens.input;
-    total.tokens.output += h.tokens.output;
-    total.tokens.cacheCreate += h.tokens.cacheCreate;
-    total.tokens.cacheRead += h.tokens.cacheRead;
+    addTokens(total.tokens, h.tokens);
     total.cost += h.cost;
   }
 
-  const firstDay = inWindow.length ? inWindow.reduce((m, r) => (r.day < m ? r.day : m), inWindow[0].day) : null;
+  const firstDay = inWindow.length
+    ? inWindow.reduce((m, r) => (r.day < m ? r.day : m), inWindow[0].day)
+    : null;
   return { window: w, harnesses, total, firstDay };
 }
 
@@ -176,19 +156,36 @@ export function renderWindow(report: WindowReport): string {
     "|";
 
   const out: string[] = [header, sep, renderLine(cols), sep];
-  rows.forEach((row, idx) => {
+  rows.forEach((row) => {
     const height = Math.max(...row.map((c) => c.length));
     for (let l = 0; l < height; l++) {
       out.push(renderLine(row.map((c) => c[l] ?? "")));
     }
-    // separator before the TOTAL row and at the end
-    if (idx === rows.length - 2 || idx === rows.length - 1) out.push(sep);
-    else out.push(sep);
+    out.push(sep);
   });
   if (total.unknownModels.length) {
     out.push(`* no pricing found for: ${total.unknownModels.join(", ")} (excluded from cost)`);
   }
   return out.join("\n") + "\n";
+}
+
+export function usageSourceNotice(reports: WindowReport[]): string | null {
+  const harnesses = new Set(
+    reports.flatMap((report) => report.harnesses.map((harness) => harness.harness)),
+  );
+  const hasClaude = harnesses.has("claude");
+  const hasCodex = harnesses.has("codex");
+
+  if (hasClaude && !hasCodex) {
+    return "Report includes Claude Code usage only; no Codex usage was found.";
+  }
+  if (hasCodex && !hasClaude) {
+    return "Report includes Codex usage only; no Claude Code usage was found.";
+  }
+  if (!hasClaude && !hasCodex) {
+    return "No Claude Code or Codex usage was found for this report.";
+  }
+  return null;
 }
 
 export function toJson(reports: WindowReport[]): object {

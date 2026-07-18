@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { DailyRow, Tokens } from "./types";
+import { addTokens, emptyTokens, type DailyRow, type Tokens } from "./types";
 
 export interface FileEntry {
   key: string | null; // dedup key, or null when the entry cannot be deduped
@@ -90,15 +90,9 @@ export class Store {
           if (res.changes === 0) continue; // duplicate owned by another file
         }
         const k = `${e.day} ${e.model}`;
-        const t = agg.get(k);
-        if (t) {
-          t.input += e.tokens.input;
-          t.output += e.tokens.output;
-          t.cacheCreate += e.tokens.cacheCreate;
-          t.cacheRead += e.tokens.cacheRead;
-        } else {
-          agg.set(k, { ...e.tokens });
-        }
+        const tokens = agg.get(k) ?? emptyTokens();
+        addTokens(tokens, e.tokens);
+        agg.set(k, tokens);
       }
 
       const ins = this.db.query(
